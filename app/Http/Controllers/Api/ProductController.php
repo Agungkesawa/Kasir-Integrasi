@@ -98,14 +98,25 @@ class ProductController extends Controller
             return response()->json(['message' => 'Produk tidak ditemukan.'], 404);
         }
 
-        // Nonaktifkan saja agar riwayat order_items tetap aman
-        DB::table('products')->where('id', $id)->update([
-            'is_active' => false,
-            'updated_at' => now(),
-        ]);
+        // Kalau produk sudah pernah dipesan, cukup nonaktifkan agar riwayat order_items tetap aman.
+        // Kalau belum pernah dipesan, hapus permanen dari database.
+        $used = DB::table('order_items')->where('product_id', $id)->exists();
+
+        if ($used) {
+            DB::table('products')->where('id', $id)->update([
+                'is_active' => false,
+                'updated_at' => now(),
+            ]);
+
+            return response()->json([
+                'message' => 'Produk sudah pernah dipesan, jadi hanya dinonaktifkan.',
+            ]);
+        }
+
+        DB::table('products')->where('id', $id)->delete();
 
         return response()->json([
-            'message' => 'Produk dinonaktifkan.',
+            'message' => 'Produk dihapus.',
         ]);
     }
 }

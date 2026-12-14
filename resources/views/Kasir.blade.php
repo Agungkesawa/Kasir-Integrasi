@@ -101,6 +101,9 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke
 .cashbox input{border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--white);outline:0}
 .cashbox input:focus{border-color:var(--green)}
 .change{display:flex;justify-content:space-between;font-weight:700}
+.field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);font-weight:600}
+.field input{border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--white);outline:0;font-size:14px;color:var(--ink)}
+.field input:focus{border-color:var(--green)}
 .place{border:0;background:var(--green);color:#fff;font-weight:700;font-size:16px;border-radius:14px;padding:16px}
 .place:hover{background:var(--green-d)}
 .place:disabled{background:#A9C9B0;cursor:not-allowed}
@@ -143,6 +146,7 @@ dialog h2{margin:0 0 4px;font-size:20px;font-weight:800}
 .fgrid input{border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;outline:0}
 .fgrid input:focus{border-color:var(--green)}
 .actions{display:flex;gap:10px;justify-content:flex-end}
+.ferr{background:#FCE3E0;color:var(--bad);border-radius:12px;padding:10px 12px;font-weight:600;font-size:13px;margin-bottom:12px;word-break:break-word}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:12px;font-weight:600;max-width:90vw;z-index:50}
 .toast.err{background:var(--bad)}
 
@@ -219,6 +223,9 @@ dialog h2{margin:0 0 4px;font-size:20px;font-weight:800}
       <button id="tDine" aria-pressed="true">Dine in</button>
       <button id="tTake" aria-pressed="false">Take away</button>
     </div>
+    <label class="field">Nama pelanggan (opsional)
+      <input id="custName" type="text" maxlength="40" placeholder="Contoh: Budi / Meja 4" autocomplete="off">
+    </label>
     <div class="lines" id="lines"></div>
     <div class="sum num">
       <div><span>Subtotal</span><span id="sSub">Rp0</span></div>
@@ -232,7 +239,7 @@ dialog h2{margin:0 0 4px;font-size:20px;font-weight:800}
         <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2v6h-4M14 18v2"/></svg></span>QRIS</button>
     </div>
     <div class="cashbox" id="cashBox">
-      <label>Uang diterima<input id="cashIn" type="number" min="0" inputmode="numeric" placeholder="0"></label>
+      <label>Uang diterima<input id="cashIn" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></label>
       <div class="change num"><span>Kembalian</span><span id="change">Rp0</span></div>
     </div>
     <button class="place" id="placeBtn" disabled>Buat pesanan</button>
@@ -255,9 +262,9 @@ dialog h2{margin:0 0 4px;font-size:20px;font-weight:800}
   <form id="addForm">
     <div class="fgrid">
       <label>Nama produk<input name="name" required></label>
-      <label>Harga (Rp)<input name="price" type="number" min="0" required></label>
-      <label>Stok<input name="stock" type="number" min="0" value="0"></label>
+      <label>Harga (Rp)<input name="price" type="text" inputmode="numeric" autocomplete="off" placeholder="12.000" required></label>
     </div>
+    <div id="addErr" class="ferr hidden" role="alert"></div>
     <div class="actions">
       <button type="button" class="btn" id="addCancel">Batal</button>
       <button type="submit" class="btn primary">Simpan produk</button>
@@ -271,8 +278,11 @@ dialog h2{margin:0 0 4px;font-size:20px;font-weight:800}
 const CONFIG = {
   api: '/api',
   taxRate: 0.11,
+  useStock: false,                     // true = tampilkan & batasi stok (butuh field stok di API)
   productFields: { name: 'name', price: 'price', stock: 'stock' },
-  order: { method: 'payment_method', type: 'order_type', items: 'items', productId: 'product_id', qty: 'qty', cashReceived: 'cash_received' },
+  skuField: 'sku',                     // SKU dibuat otomatis dari nama produk
+  productDefaults: { is_taxable: true, tax_rate: 11, is_active: true },   // sama seperti body Postman Anda
+  order: { method: 'payment_method', type: 'order_type', name: 'customer_name', items: 'items', productId: 'product_id', qty: 'qty', cashReceived: 'cash_received' },
   methodValues: { cash: 'cash', qris: 'qris' },
   typeValues: { dine: 'dine_in', take: 'take_away' },
   paidStatuses: ['paid', 'settlement', 'capture'],
@@ -351,12 +361,13 @@ function setView(v){
 /* ===== Produk ===== */
 const F = CONFIG.productFields;
 let products = [], manage = false, cat = '';
-const pName = p => String(p[F.name] ?? ''), pPrice = p => Number(p[F.price]) || 0, pStock = p => p[F.stock];
+const pName = p => String(p[F.name] ?? ''), pPrice = p => Number(p[F.price]) || 0, pStock = p => CONFIG.useStock ? p[F.stock] : undefined;
 const pCat = p => { const c = p.category ?? p.category_name ?? p.category?.name; return c ? String(c) : ''; };
+const isActive = p => p.is_active === undefined || p.is_active === null || p.is_active === true || p.is_active === 1 || p.is_active === '1' || p.is_active === 'true';
 const initials = s => s.trim().split(/\s+/).slice(0,2).map(w => w[0] || '').join('').toUpperCase() || '?';
 
 async function loadProducts(){
-  try { products = asList(await api('/products')); } catch(e){ toast(e.message, true); products = []; }
+  try { products = asList(await api('/products')).filter(isActive); } catch(e){ toast(e.message, true); products = []; }
   renderChips(); renderGrid(); renderCart();
 }
 function renderChips(){
@@ -389,18 +400,40 @@ $('#grid').addEventListener('click', async e => {
     const p = products.find(x => String(x.id) === del.dataset.del);
     if (!confirm('Hapus "'+(p ? pName(p) : 'produk ini')+'"?')) return;
     try { await api('/products/'+del.dataset.del, {method:'DELETE'}); cart.delete(del.dataset.del); toast('Produk dihapus'); loadProducts(); }
-    catch(err){ toast(err.message, true); }
+    catch(err){
+      if (p && confirm('Produk tidak bisa dihapus:\n' + err.message.slice(0, 160) + '\n\nSembunyikan dari menu saja?')){
+        try {
+          await api('/products/' + p.id, { method:'PUT', body:{
+            [CONFIG.skuField]: p.sku, [F.name]: pName(p), [F.price]: pPrice(p),
+            is_taxable: p.is_taxable, tax_rate: p.tax_rate, is_active: false } });
+          cart.delete(String(p.id)); toast('Produk disembunyikan dari menu'); loadProducts();
+        } catch(e2){ toast(e2.message, true); }
+      } else toast(err.message, true);
+    }
   }
 });
 $('#manageBtn').onclick = () => { manage = !manage; $('#manageBtn').setAttribute('aria-pressed', manage); renderGrid(); };
-$('#addOpen').onclick = () => $('#addDlg').showModal();
+$('#addOpen').onclick = () => { $('#addErr').classList.add('hidden'); $('#addDlg').showModal(); };
 $('#addCancel').onclick = () => $('#addDlg').close();
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = new FormData(e.target);
-  const body = { [F.name]: f.get('name').trim(), [F.price]: Number(f.get('price')), [F.stock]: Number(f.get('stock') || 0) };
-  try { await api('/products', {method:'POST', body}); toast('Produk ditambahkan'); e.target.reset(); e.target.stock.value = 0; $('#addDlg').close(); loadProducts(); }
-  catch(err){ toast(err.message, true); }
+  const f = new FormData(e.target), err = $('#addErr');
+  err.classList.add('hidden');
+  const nm = f.get('name').trim();
+  const prefix = nm.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase() || 'PRD';
+  const body = {
+    [CONFIG.skuField]: prefix + '-' + Date.now().toString(36).slice(-5).toUpperCase(),
+    [F.name]: nm,
+    [F.price]: digits(e.target.price),
+    ...CONFIG.productDefaults
+  };
+  if (CONFIG.useStock) body[F.stock] = 0;
+  try {
+    await api('/products', {method:'POST', body});
+    e.target.reset(); $('#addDlg').close(); toast('Produk ditambahkan'); loadProducts();
+  } catch(ex){
+    err.textContent = ex.message; err.classList.remove('hidden');
+  }
 });
 
 /* ===== Pesanan ===== */
@@ -418,10 +451,17 @@ function changeQty(id, d){
   renderGrid(); renderCart();
 }
 function totals(){
-  let sub = 0;
-  for (const [id, q] of cart){ const p = products.find(x => String(x.id) === id); if (p) sub += pPrice(p) * q; }
-  const tax = Math.round(sub * CONFIG.taxRate);
-  return { sub, tax, total: sub + tax };
+  let sub = 0, tax = 0; const rates = new Set();
+  for (const [id, q] of cart){
+    const p = products.find(x => String(x.id) === id); if (!p) continue;
+    const line = pPrice(p) * q; sub += line;
+    const taxable = p.is_taxable === undefined || p.is_taxable === null ? true : (p.is_taxable === true || Number(p.is_taxable) === 1 || p.is_taxable === 'true');
+    const rate = p.tax_rate !== undefined && p.tax_rate !== null && p.tax_rate !== '' ? Number(p.tax_rate) : CONFIG.taxRate * 100;
+    if (taxable){ tax += line * rate / 100; rates.add(rate); }
+  }
+  tax = Math.round(tax);
+  const rate = rates.size === 1 ? [...rates][0] : (rates.size === 0 ? Math.round(CONFIG.taxRate * 100) : null);
+  return { sub, tax, total: sub + tax, rate };
 }
 function renderCart(){
   const t = totals();
@@ -430,7 +470,7 @@ function renderCart(){
     return '<div class="line"><b>'+esc(pName(p))+'</b><span class="lp num">'+rp(pPrice(p)*q)+'</span>'+
       '<div class="st"><button data-dec="'+id+'" aria-label="Kurangi">−</button><span class="num">'+q+' ×  '+rp(pPrice(p))+'</span><button data-inc="'+id+'" aria-label="Tambah">+</button></div></div>';
   }).join('') : '<div class="empty">Belum ada pesanan. Pilih produk di sebelah kiri.</div>';
-  $('#taxLabel').textContent = 'Pajak '+Math.round(CONFIG.taxRate*100)+'%';
+  $('#taxLabel').textContent = 'Pajak' + (t.rate !== null ? ' ' + t.rate + '%' : '');
   $('#sSub').textContent = rp(t.sub); $('#sTax').textContent = rp(t.tax); $('#sTotal').textContent = rp(t.total);
   updatePay();
 }
@@ -448,24 +488,27 @@ function setMethod(m){
 $('#mCash').onclick = () => setMethod('cash'); $('#mQris').onclick = () => setMethod('qris');
 $('#cashIn').addEventListener('input', updatePay);
 function updatePay(){
-  const t = totals(), cash = Number($('#cashIn').value) || 0;
+  const t = totals(), cash = digits($('#cashIn'));
   $('#change').textContent = rp(Math.max(cash - t.total, 0));
   $('#placeBtn').disabled = !cart.size || (method === 'cash' && cash < t.total);
   $('#placeBtn').textContent = method === 'cash' ? 'Terima tunai' : 'Buat QRIS';
 }
 $('#placeBtn').addEventListener('click', async () => {
-  const O = CONFIG.order, t = totals(), cash = Number($('#cashIn').value) || 0;
+  const O = CONFIG.order, t = totals(), cash = digits($('#cashIn'));
   const body = {
     [O.method]: CONFIG.methodValues[method],
     [O.type]: CONFIG.typeValues[otype],
     [O.items]: [...cart].map(([id, q]) => ({ [O.productId]: Number(id), [O.qty]: q }))
   };
   if (method === 'cash') body[O.cashReceived] = cash;
+  const custName = $('#custName').value.trim();
+  if (custName) body[O.name] = custName;
   $('#placeBtn').disabled = true;
   try {
     const res = await api('/orders', { method:'POST', body });
     const change = cash - t.total;
-    cart.clear(); $('#cashIn').value = ''; renderCart();
+    if (custName){ const oid = findOrderId(res); if (oid !== undefined) saveName(oid, custName); }
+    cart.clear(); $('#cashIn').value = ''; $('#custName').value = ''; renderCart();
     if (method === 'cash'){ toast('Tunai diterima. Kembalian '+rp(Math.max(change,0))); }
     else openQris(res, t.total);
     loadProducts(); loadRecent();
@@ -473,12 +516,20 @@ $('#placeBtn').addEventListener('click', async () => {
 });
 
 /* ===== Pesanan terakhir ===== */
+const NAMES_KEY = 'kasir_names';
+function readNames(){ try { return JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); } catch(e){ return {}; } }
+function saveName(id, name){ try { const m = readNames(); m[String(id)] = name; localStorage.setItem(NAMES_KEY, JSON.stringify(m)); } catch(e){} }
+function orderName(o){
+  const fromApi = o.customer_name ?? o.customer ?? o.name ?? o.table_name;
+  return (fromApi && String(fromApi).trim()) || readNames()[String(o.id)] || '';
+}
 async function loadRecent(){
   try {
     const rows = asList(await api('/orders')).slice().sort((a,b) => (b.id||0) - (a.id||0)).slice(0, 3);
     $('#recent').innerHTML = rows.map((o, i) => {
-      const code = String(o.order_code || ('#' + o.id)), s = String(o.status || '').toLowerCase();
-      return '<div class="pill"><i>'+(i+1)+'</i><div><b>'+esc(code.length>16 ? '…'+code.slice(-12) : code)+'</b><small class="num">'+rp(o.total_amount)+' · <span class="badge '+esc(s)+'">'+esc(s||'-')+'</span></small></div></div>';
+      const code = String(o.order_code || ('#' + o.id)), s = String(o.status || '').toLowerCase(), nm = orderName(o);
+      const short = code.length > 16 ? '…' + code.slice(-8) : code;
+      return '<div class="pill"><i>'+(i+1)+'</i><div><b>'+esc(nm || short)+'</b><small class="num">'+(nm ? esc(short)+' · ' : '')+rp(o.total_amount)+' · <span class="badge '+esc(s)+'">'+esc(s||'-')+'</span></small></div></div>';
     }).join('');
   } catch(e){ $('#recent').innerHTML = ''; }
 }
@@ -570,6 +621,17 @@ $('#rGen').onclick = async () => {
   try { await api('/reconciliations/generate', { method:'POST', body:{ date: $('#rDate').value || todayStr() } }); toast('Rekonsiliasi dibuat'); loadRecon(); }
   catch(e){ toast(e.message, true); }
 };
+
+/* ===== Input uang: ketik 12000 atau 12.000, tampil 12.000 ===== */
+function digits(el){ return Number(String(el.value).replace(/\D/g, '')) || 0; }
+function moneyInput(el){
+  el.addEventListener('input', () => {
+    const d = el.value.replace(/\D/g, '');
+    el.value = d ? Number(d).toLocaleString('id-ID') : '';
+  });
+}
+moneyInput($('#cashIn'));
+moneyInput(document.querySelector('#addForm [name="price"]'));
 
 /* ===== Mulai ===== */
 $('#rDate').value = todayStr();
