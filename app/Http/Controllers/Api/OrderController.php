@@ -7,6 +7,7 @@ use App\Services\LedgerService;
 use App\Services\MidtransService;
 use App\Services\OrderService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -56,6 +57,7 @@ class OrderController extends Controller
                 'order' => $order,
                 'items' => $items,
                 'payment_transaction' => $payment,
+                'payment_gateway' => Cache::get('qris_' . $id),
             ],
         ]);
     }
@@ -113,6 +115,13 @@ class OrderController extends Controller
                     ];
                 } else {
                     $paymentGateway = $this->midtransService->createTransaction($order);
+
+                    // Simpan data QR agar bisa ditampilkan lagi dari riwayat transaksi
+                    Cache::put(
+                        'qris_' . $order->id,
+                        json_decode(json_encode($paymentGateway), true),
+                        now()->addDay()
+                    );
                 }
             }
 

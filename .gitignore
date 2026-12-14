@@ -6,6 +6,7 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
+/.claude/
 /.codex
 /.cursor/
 /.idea
@@ -14,7 +15,12 @@
 /.vagrant
 /.vscode
 /.zed
+/AGENTS.md
+/CLAUDE.md
+/.mcp.json
+/boost.json
 /auth.json
+/ngrok.exe
 /node_modules
 /public/build
 /public/fonts-manifest.dev.json
